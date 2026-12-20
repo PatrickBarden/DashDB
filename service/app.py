@@ -21,10 +21,12 @@ from dashdb_auth import (
     LOGIN_PATH,
     LOGIN_POST_PATH,
     LOGOUT_PATH,
+    SSO_PATH,
     SESSION_TTL_SECONDS,
     check_password,
     issue_token,
     load_auth,
+    load_sso_secret,
     render_login,
     verify_token,
 )
@@ -200,12 +202,13 @@ try:
     AUTH_PASSWORD, AUTH_SECRET = load_auth()
 except (OSError, ValueError):
     AUTH_PASSWORD, AUTH_SECRET = None, None
+AUTH_SSO_SECRET = load_sso_secret()
 
 
 @app.middleware("http")
 async def require_session(request, call_next):
     path = request.url.path
-    if path in {LOGIN_PATH, LOGIN_POST_PATH, LOGOUT_PATH, "/api/health"}:
+    if path in {LOGIN_PATH, LOGIN_POST_PATH, LOGOUT_PATH, SSO_PATH, "/api/health"}:
         return await call_next(request)
     token = request.cookies.get(COOKIE_NAME)
     if AUTH_SECRET and token and verify_token(AUTH_SECRET, token):
@@ -251,6 +254,32 @@ async def login_submit(request: Request):
 async def logout():
     response = RedirectResponse(f"{PUBLIC_BASE_PATH}/", status_code=303)
     response.delete_cookie(COOKIE_NAME, path=PUBLIC_BASE_PATH or "/")
+    return response
+
+
+@app.get(SSO_PATH)
+async def sso_login(request: Request, token: str = ""):
+    """Single sign-on hand-off from Coolify's authenticated sidebar page."""
+    if not (AUTH_SSO_SECRET and token and verify_token(AUTH_SSO_SECRET, token)):
+        return HTMLResponse(
+            render_login(
+                "Link de acesso inválido ou expirado. Entre com a senha do DashDB.",
+                base_path=PUBLIC_BASE_PATH,
+            ),
+            status_code=401,
+        )
+    if not AUTH_SECRET:
+        return JSONResponse({"detail": "Autenticação indisponível"}, status_code=503)
+    response = RedirectResponse(f"{PUBLIC_BASE_PATH}/", status_code=303)
+    response.set_cookie(
+        COOKIE_NAME,
+        issue_token(AUTH_SECRET),
+        max_age=SESSION_TTL_SECONDS,
+        path=PUBLIC_BASE_PATH or "/",
+        httponly=True,
+        secure=True,
+        samesite="lax",
+    )
     return response
 
 

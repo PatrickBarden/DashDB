@@ -1,8 +1,14 @@
 import unittest
+import json
+import os
+from pathlib import Path
+import tempfile
+from unittest import mock
 
 from dashdb_auth import (
     check_password,
     issue_token,
+    load_sso_secret,
     render_login,
     verify_token,
 )
@@ -27,6 +33,16 @@ class DashDbAuthTests(unittest.TestCase):
         self.assertIn("Senha inválida", page)
         self.assertIn("DASHDB", page)
         self.assertNotIn("<script", page)
+
+    def test_sso_secret_is_optional(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "auth.json"
+            path.write_text(json.dumps({"password": "x", "session_secret": "y", "sso_secret": "sso"}), encoding="utf-8")
+            with mock.patch.dict(os.environ, {"DASHDB_AUTH_FILE": str(path)}):
+                self.assertEqual(load_sso_secret(), "sso")
+            path.write_text(json.dumps({"password": "x", "session_secret": "y"}), encoding="utf-8")
+            with mock.patch.dict(os.environ, {"DASHDB_AUTH_FILE": str(path)}):
+                self.assertIsNone(load_sso_secret())
 
 
 if __name__ == "__main__":

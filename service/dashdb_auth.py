@@ -15,6 +15,7 @@ SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
 LOGIN_PATH = "/login"
 LOGIN_POST_PATH = "/auth/login"
 LOGOUT_PATH = "/auth/logout"
+SSO_PATH = "/auth/sso"
 
 
 def auth_file() -> Path:
@@ -31,6 +32,15 @@ def load_auth() -> tuple[str, str]:
     if not password or not secret:
         raise ValueError("auth.json incompleto")
     return password, secret
+
+
+def load_sso_secret() -> str | None:
+    try:
+        data = json.loads(auth_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    value = str(data.get("sso_secret") or "")
+    return value or None
 
 
 def check_password(expected: str, provided: str) -> bool:
