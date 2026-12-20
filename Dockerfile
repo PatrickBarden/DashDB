@@ -1,6 +1,8 @@
 # Barden DashDB — frontend React/Vite + coletor Python read-only.
 FROM node:24-bookworm-slim AS frontend
 WORKDIR /build
+ARG VITE_BASE_PATH=/
+ENV VITE_BASE_PATH=${VITE_BASE_PATH}
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY tsconfig.json vite.config.ts index.html ./

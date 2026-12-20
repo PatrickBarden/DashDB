@@ -176,7 +176,10 @@ export class LiveDataSource implements DashboardDataSource {
   private timer?: ReturnType<typeof setInterval>;
   private receivedAt = 0;
   private sourceId: LiveSourceId;
-  constructor(private base = "/api", initialSource = runtime.liveSource) {
+  constructor(
+    private base = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/api`,
+    initialSource = runtime.liveSource,
+  ) {
     this.sourceId = initialSource;
     this.sample = emptyLiveSample(initialSource);
   }
