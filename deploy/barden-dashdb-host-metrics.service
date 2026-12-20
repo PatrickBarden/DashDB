@@ -1,0 +1,19 @@
+[Unit]
+Description=Barden DashDB host metrics bridge (Coolify Sentinel -> DashDB state JSON)
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /usr/local/sbin/barden-dashdb-host-metrics.py
+Restart=always
+RestartSec=2
+Nice=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/barden/dashdb/state
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

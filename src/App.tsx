@@ -312,7 +312,15 @@ export default function App({
                 color="var(--blue)"
                 label="CPU"
               />
-              <div className={s.gaugeCaption}>Uso de CPU do servidor</div>
+              <div className={s.gaugeCaption}>
+                Uso de CPU do servidor
+                {live &&
+                  sample.metadata?.containerCpuPercent !== null &&
+                  sample.metadata?.containerCpuPercent !== undefined &&
+                  ` · container PostgreSQL: ${number(
+                    sample.metadata.containerCpuPercent,
+                  )}%`}
+              </div>
               <div className={s.gaugeState}>
                 {metrics.cpu.value === null ? (
                   <span className={s.warning}>Sem telemetria</span>
@@ -335,9 +343,14 @@ export default function App({
                 label="Memória"
               />
               <div className={s.gaugeCaption}>
-                {live
-                  ? "Memória ocupada"
-                  : "Uso de memória do servidor"}
+                Uso de memória do servidor
+                {live &&
+                  sample.metadata?.containerMemoryUsedMb !== null &&
+                  sample.metadata?.containerMemoryUsedMb !== undefined &&
+                  ` · container PostgreSQL: ${number(
+                    sample.metadata.containerMemoryUsedMb,
+                    1,
+                  )} MB`}
               </div>
               <div className={s.gaugeState}>
                 {metrics.memory.value === null && (
@@ -359,7 +372,7 @@ export default function App({
             action={periodControl}
           >
             <div className={s.chartMeta}>
-              <span>EXECUÇÕES SQL/s</span>
+              <span>{live ? "TRANSAÇÕES/s" : "EXECUÇÕES SQL/s"}</span>
               <span>
                 Pico{" "}
                 <strong>
@@ -390,7 +403,7 @@ export default function App({
                 <tr>
                   <th>{live ? "SQL ID · CACHE" : "SQL ID · FICTÍCIO"}</th>
                   <th>MÉDIA (ms)</th>
-                  <th>EXEC./s</th>
+                  <th>EXEC.</th>
                   <th>IMPACTO</th>
                 </tr>
               </thead>
@@ -463,11 +476,7 @@ export default function App({
           </section>
           <div className={s.performance}>
             <Panel
-              title={
-                live
-                  ? "Tempo médio de atividade SQL"
-                  : "Tempo médio de execução SQL"
-              }
+              title="Tempo médio de execução SQL"
               icon={Zap}
               tone="magenta"
               className={s.responsePanel}
@@ -492,7 +501,7 @@ export default function App({
                     : metrics.response.value !== null && metrics.response.value > 150
                       ? "Acima do limite de 150 ms"
                       : live
-                        ? "Atividades concluídas · inclui esperas"
+                        ? "Média por execução SQL (pg_stat_statements)"
                         : "Execuções concluídas no intervalo"}
               </span>
             </Panel>

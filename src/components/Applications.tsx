@@ -44,8 +44,10 @@ export default function Applications({
   setHighlighted: (id: string | null) => void;
 }) {
   const current = sample.applications.find((a) => a.id === selected);
+  const live = sample.source !== "simulated";
   const rates = sample.applications.map(
-    (app) => app.sqlExecutionsPerSecond.value,
+    (app) =>
+      live ? (app.sharePercent ?? 0) : app.sqlExecutionsPerSecond.value,
   );
   const intensities = flowIntensities(rates);
   const peakRate = Math.max(0, ...rates.map((rate) => rate ?? 0));
@@ -58,7 +60,7 @@ export default function Applications({
       <div className={s.appColumns}>
         <span>APLICAÇÃO</span>
         <span>PARTICIPAÇÃO</span>
-        <span>SQL/s</span>
+        <span>{live ? "SESSÕES" : "SQL/s"}</span>
       </div>
       <div className={s.appRows}>
         {sample.applications.map((app, i) => {
@@ -69,9 +71,9 @@ export default function Applications({
             label = app.name ?? config.name,
             Icon = liveIcons[app.id] ?? icons[config.icon],
             intensity = intensities[i],
-            rate = app.sqlExecutionsPerSecond.value;
+            value = rates[i] ?? 0;
           const color =
-            rate !== null && rate > 0 && rate === peakRate
+            value > 0 && value === peakRate
               ? "var(--magenta)"
               : intensity > 0.2
                 ? "var(--violet)"
@@ -81,7 +83,11 @@ export default function Applications({
               key={app.id}
               className={`${s.appRow} ${selected === app.id ? s.appSelected : ""}`}
               aria-pressed={selected === app.id}
-              aria-label={`${label}: ${number(app.sqlExecutionsPerSecond.value)} SQL/s, ${number(app.sharePercent)} por cento`}
+              aria-label={
+                live
+                  ? `${label}: ${number(app.connections ?? null)} sessões, ${number(app.sharePercent)} por cento das conexões`
+                  : `${label}: ${number(app.sqlExecutionsPerSecond.value)} SQL/s, ${number(app.sharePercent)} por cento`
+              }
               onClick={() => setSelected(selected === app.id ? null : app.id)}
               onMouseEnter={() => setHighlighted(app.id)}
               onMouseLeave={() => setHighlighted(null)}
@@ -104,10 +110,9 @@ export default function Applications({
                 {app.sharePercent === null ? "" : "%"}
               </span>
               <span className={s.appRate}>
-                {number(
-                  app.sqlExecutionsPerSecond.value,
-                  sample.source !== "simulated" ? 2 : 0,
-                )}
+                {live
+                  ? number(app.connections ?? null)
+                  : number(app.sqlExecutionsPerSecond.value)}
               </span>
               <ChevronRight className={s.appArrow} aria-hidden="true" />
               <i data-origin={app.id} className={s.flowOrigin} />
@@ -116,10 +121,10 @@ export default function Applications({
         })}
       </div>
       <div className={s.appTotal}>
-        <span>Total de execuções</span>
+        <span>{live ? "Total de transações" : "Total de execuções"}</span>
         <strong data-testid="total-sql">
           {number(sample.metrics.sql.value, sample.source !== "simulated" ? 2 : 0)}{" "}
-          <small>SQL/s</small>
+          <small>{live ? "transações/s" : "SQL/s"}</small>
         </strong>
       </div>
       {current && (
@@ -130,10 +135,15 @@ export default function Applications({
                 applications.find((a) => a.id === selected)?.name}
             </strong>
             <span>
-              {number(current.sqlExecutionsPerSecond.value)} SQL/s ·{" "}
-              {number(current.sharePercent)}% do volume
+              {live
+                ? `${number(current.connections ?? null)} sessões · ${number(current.sharePercent)}% das conexões`
+                : `${number(current.sqlExecutionsPerSecond.value)} SQL/s · ${number(current.sharePercent)}% do volume`}
             </span>
-            <small>Fluxo agregado de execuções SQL</small>
+            <small>
+              {live
+                ? "Participação nas conexões atuais do PostgreSQL"
+                : "Fluxo agregado de execuções SQL"}
+            </small>
           </div>
           <button
             onClick={() => setSelected(null)}

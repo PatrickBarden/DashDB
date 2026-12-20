@@ -22,6 +22,7 @@ export interface Metric {
 export interface AppActivity {
   id: string;
   name?: string;
+  connections?: number;
   sqlExecutionsPerSecond: Metric;
   sharePercent: number | null;
 }
@@ -69,6 +70,14 @@ export interface DashboardSample {
     sourceLabel?: string;
     platform?: string;
     location?: string;
+    maxConnections?: number;
+    inRecovery?: boolean;
+    uptimeSeconds?: number;
+    hostMetricsAgeMs?: number | null;
+    containerName?: string | null;
+    containerCpuPercent?: number | null;
+    containerMemoryUsedMb?: number | null;
+    responseCalls?: number;
   };
   environment: Environment;
   scenario: Scenario;

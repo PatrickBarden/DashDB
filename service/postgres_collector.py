@@ -9,6 +9,9 @@ are reported as ``null``/``not-applicable`` instead of invented numbers.
 from __future__ import annotations
 
 import re
+import json
+import os
+from pathlib import Path
 import time
 
 from collector import History, UNITS, delta
@@ -29,27 +32,54 @@ COUNTER_FIELDS = [
     "blks_read",
     "deadlocks",
     "conflicts",
+    "io_reads",
+    "io_writes",
 ]
 
 RATE_WINDOW_SECONDS = 8
 MONITOR_APP_NAME = "BardenDashDB"
+HOST_METRICS_PATH = Path(
+    os.environ.get("HOST_METRICS_PATH", "/var/lib/dashdb/host-metrics.json")
+)
+HOST_METRICS_MAX_AGE_MS = int(os.environ.get("HOST_METRICS_MAX_AGE_MS", "30000"))
 
 
 SQL = {
     "database": """SELECT xact_commit, xact_rollback, blks_hit, blks_read,
-        deadlocks, conflicts
+        deadlocks, conflicts,
+        (SELECT COALESCE(sum(reads), 0) FROM pg_stat_io) AS io_reads,
+        (SELECT COALESCE(sum(writes), 0) FROM pg_stat_io) AS io_writes,
+        current_setting('max_connections')::int AS max_connections,
+        pg_is_in_recovery() AS in_recovery,
+        extract(epoch FROM now() - pg_postmaster_start_time()) AS uptime_seconds
         FROM pg_stat_database WHERE datname = current_database()""",
     "activity": """SELECT pid, datname, usename, application_name, state,
         backend_type, client_addr::text AS client_addr
         FROM pg_stat_activity
         WHERE backend_type = 'client backend'""",
     "queries": """SELECT queryid::text AS sql_id,
-        mean_exec_time AS avg_ms, calls AS executions
+        mean_exec_time AS avg_ms, calls AS executions, total_exec_time AS total_ms
         FROM extensions.pg_stat_statements
         WHERE queryid IS NOT NULL AND calls > 0
-        ORDER BY mean_exec_time DESC NULLS LAST
+        ORDER BY total_exec_time DESC NULLS LAST
         LIMIT 100""",
+    "summary": """SELECT COALESCE(sum(calls), 0) AS calls,
+        COALESCE(sum(total_exec_time), 0) AS total_ms
+        FROM extensions.pg_stat_statements
+        WHERE queryid IS NOT NULL""",
 }
+
+
+def load_host_metrics():
+    """Read the root-owned bridge snapshot written from Coolify Sentinel."""
+    try:
+        data = json.loads(HOST_METRICS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    generated = data.get("generatedAt") or 0
+    if not generated or time.time() * 1000 - generated > HOST_METRICS_MAX_AGE_MS:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def metric(name, value, at, quality=None):
@@ -177,9 +207,14 @@ class PostgresCollector:
         self.sample = empty_sample(source_info=self.source_info)
         self.alerts = {}
         self.last_error = None
+        self.response_ms = None
+        self.response_calls = 0
+        self.response_quality = "unavailable"
 
     def alert(self, key, message, at, severity="warning"):
-        if key not in self.alerts:
+        if key not in self.alerts or (
+            severity == "critical" and self.alerts[key].get("severity") != "critical"
+        ):
             self.alerts[key] = dict(id=f"{key}-{at}", time=at, severity=severity, message=message)
         self.alerts = {k: v for k, v in self.alerts.items() if at - v["time"] < 86400000}
 
@@ -273,6 +308,7 @@ class PostgresCollector:
             dict(
                 id=group["id"],
                 name=group["name"],
+                connections=group["count"],
                 sqlExecutionsPerSecond=metric(group["id"], None, at, "not-applicable"),
                 sharePercent=group["sharePercent"],
             )
@@ -298,20 +334,44 @@ class PostgresCollector:
                 ]
             except Exception:
                 self.queries = []
+            try:
+                summary = self.reader.query("summary")[0]
+                calls = float(summary.get("calls") or 0)
+                total_ms = float(summary.get("total_ms") or 0)
+                self.response_calls = int(calls)
+                self.response_ms = round(total_ms / calls, 2) if calls > 0 else None
+                self.response_quality = "good" if self.response_ms is not None else "not-applicable"
+            except Exception:
+                self.response_calls = 0
+                self.response_ms = None
+                self.response_quality = "not-applicable"
             self.query_at = at
 
         connected = len(sessions)
         executing = sum(1 for row in sessions if row.get("state") == "active")
         users = len({row.get("usename") for row in sessions if row.get("usename")})
+        iops = None
+        if valid and elapsed and d.get("io_reads") is not None and d.get("io_writes") is not None:
+            iops = round((d["io_reads"] + d["io_writes"]) / elapsed, 2)
+
+        host_metrics = load_host_metrics()
+        host = host_metrics.get("host") or {}
+        container = (host_metrics.get("containers") or {}).get(
+            self.source_info.get("sourceId"), {}
+        )
+        cpu = host.get("cpu_percent")
+        memory = host.get("memory_percent")
+        max_connections = int(database.get("max_connections") or 0)
+
         values = dict(
-            cpu=None,
-            memory=None,
+            cpu=cpu,
+            memory=memory,
             connections=connected,
             executingSessions=executing,
             users=users,
             availability=None,
-            response=None,
-            iops=None,
+            response=self.response_ms,
+            iops=iops,
             cache=cache,
             sql=sql_rate,
         )
@@ -319,6 +379,43 @@ class PostgresCollector:
             self.alert("deadlocks", "Deadlock registrado no intervalo.", at)
         if conflicts:
             self.alert("conflicts", "Conflito de recuperação registrado no intervalo.", at)
+        if cpu is not None:
+            if cpu >= 95:
+                self.alert("cpu", f"CPU do servidor em {cpu:.1f}% (limite crítico: 95%).", at, "critical")
+            elif cpu >= 80:
+                self.alert("cpu", f"CPU do servidor em {cpu:.1f}% (acima de 80%).", at)
+        if memory is not None:
+            if memory >= 95:
+                self.alert("memory", f"Memória do servidor em {memory:.1f}% (limite crítico: 95%).", at, "critical")
+            elif memory >= 90:
+                self.alert("memory", f"Memória do servidor em {memory:.1f}% (acima de 90%).", at)
+        if cache is not None:
+            if cache < 80:
+                self.alert("cache", f"Cache hit em {cache:.1f}% (abaixo de 80%).", at, "critical")
+            elif cache < 90:
+                self.alert("cache", f"Cache hit em {cache:.1f}% (abaixo de 90%).", at)
+        if connected and max_connections:
+            ratio = connected / max_connections
+            if ratio >= 0.95:
+                self.alert("connections", f"Conexões em {connected}/{max_connections} (>=95% do limite).", at, "critical")
+            elif ratio >= 0.80:
+                self.alert("connections", f"Conexões em {connected}/{max_connections} (>=80% do limite).", at)
+        if self.response_ms is not None:
+            if self.response_ms > 500:
+                self.alert("response", f"Tempo médio SQL em {self.response_ms:.1f} ms (acima de 500 ms).", at, "critical")
+            elif self.response_ms > 150:
+                self.alert("response", f"Tempo médio SQL em {self.response_ms:.1f} ms (acima de 150 ms).", at)
+
+        qualities = {
+            "cpu": "good" if cpu is not None else "unavailable",
+            "memory": "good" if memory is not None else "unavailable",
+            "iops": "good" if iops is not None else "unavailable",
+            "response": (
+                "good"
+                if self.response_ms is not None
+                else ("not-applicable" if self.response_quality == "not-applicable" else "unavailable")
+            ),
+        }
 
         self.sample = dict(
             id=at,
@@ -329,13 +426,13 @@ class PostgresCollector:
             scenario="normal",
             collector="available",
             database="online",
-            health="attention" if deadlocks or conflicts else "healthy",
+            health="attention" if self.alerts else "healthy",
             metrics={
                 k: metric(
                     k,
                     v,
                     at,
-                    ("not-applicable" if k in {"cpu", "memory", "iops", "response"} else None),
+                    qualities.get(k),
                 )
                 for k, v in values.items()
             },
@@ -352,12 +449,28 @@ class PostgresCollector:
                 collectorDurationMs=round((time.monotonic() - started) * 1000, 2),
                 rateWindowMs=round(elapsed * 1000) if valid and elapsed else None,
                 includesMonitor=False,
+                maxConnections=max_connections,
+                inRecovery=bool(database.get("in_recovery")),
+                uptimeSeconds=round(float(database.get("uptime_seconds") or 0), 1),
+                hostMetricsAgeMs=(
+                    int(time.time() * 1000 - host_metrics["generatedAt"])
+                    if host_metrics
+                    else None
+                ),
+                containerName=container.get("container"),
+                containerCpuPercent=container.get("cpu_percent"),
+                containerMemoryUsedMb=(
+                    round(container["memory_used_bytes"] / 1_048_576, 1)
+                    if container.get("memory_used_bytes") is not None
+                    else None
+                ),
+                responseCalls=self.response_calls,
                 metricSemantics={
                     "sql": "transações concluídas/s (xact_commit + xact_rollback), não comandos SQL",
-                    "cpu": "não disponível via pg_stat_*; null/not-applicable",
-                    "memory": "não disponível via pg_stat_*; null/not-applicable",
-                    "iops": "não disponível via pg_stat_*; null/not-applicable",
-                    "response": "não disponível via pg_stat_*; null/not-applicable",
+                    "cpu": "CPU do servidor (host) via Coolify Sentinel",
+                    "memory": "Memória do servidor (host) via Coolify Sentinel",
+                    "iops": "operações de I/O do PostgreSQL/s (pg_stat_io: reads + writes)",
+                    "response": "tempo médio por execução SQL (pg_stat_statements: total_exec_time / calls); indisponível quando a extensão não existe",
                 },
             ),
         )
