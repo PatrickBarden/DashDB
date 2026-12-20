@@ -9,12 +9,25 @@ import os
 from pathlib import Path
 import socket
 import time
+from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from collector import Collector, Db2Reader, History, read_config
+from dashdb_auth import (
+    COOKIE_NAME,
+    LOGIN_PATH,
+    LOGIN_POST_PATH,
+    LOGOUT_PATH,
+    SESSION_TTL_SECONDS,
+    check_password,
+    issue_token,
+    load_auth,
+    render_login,
+    verify_token,
+)
 from postgres_collector import PostgresCollector, PostgresReader, empty_sample, unavailable
 
 
@@ -178,6 +191,67 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+PUBLIC_BASE_PATH = "/" + os.environ.get("PUBLIC_BASE_PATH", "/dashdb").strip("/")
+if PUBLIC_BASE_PATH == "/":
+    PUBLIC_BASE_PATH = ""
+
+try:
+    AUTH_PASSWORD, AUTH_SECRET = load_auth()
+except (OSError, ValueError):
+    AUTH_PASSWORD, AUTH_SECRET = None, None
+
+
+@app.middleware("http")
+async def require_session(request, call_next):
+    path = request.url.path
+    if path in {LOGIN_PATH, LOGIN_POST_PATH, LOGOUT_PATH, "/api/health"}:
+        return await call_next(request)
+    token = request.cookies.get(COOKIE_NAME)
+    if AUTH_SECRET and token and verify_token(AUTH_SECRET, token):
+        return await call_next(request)
+    if request.method == "GET" and path in {"/", LOGIN_PATH}:
+        return HTMLResponse(render_login(base_path=PUBLIC_BASE_PATH), status_code=200)
+    if path.startswith("/api/"):
+        return JSONResponse({"detail": "Autenticação necessária"}, status_code=401)
+    return RedirectResponse(f"{PUBLIC_BASE_PATH}/", status_code=303)
+
+
+@app.get("/login")
+async def login_page(request: Request):
+    token = request.cookies.get(COOKIE_NAME)
+    if AUTH_SECRET and token and verify_token(AUTH_SECRET, token):
+        return RedirectResponse(f"{PUBLIC_BASE_PATH}/", status_code=303)
+    return HTMLResponse(render_login(base_path=PUBLIC_BASE_PATH))
+
+
+@app.post("/auth/login")
+async def login_submit(request: Request):
+    raw = (await request.body()).decode("utf-8", "replace")
+    provided = parse_qs(raw).get("password", [""])[0]
+    if AUTH_PASSWORD and AUTH_SECRET and check_password(AUTH_PASSWORD, provided):
+        response = RedirectResponse(f"{PUBLIC_BASE_PATH}/", status_code=303)
+        response.set_cookie(
+            COOKIE_NAME,
+            issue_token(AUTH_SECRET),
+            max_age=SESSION_TTL_SECONDS,
+            path=PUBLIC_BASE_PATH or "/",
+            httponly=True,
+            secure=True,
+            samesite="lax",
+        )
+        return response
+    return HTMLResponse(
+        render_login("Senha inválida. Tente novamente.", base_path=PUBLIC_BASE_PATH),
+        status_code=200,
+    )
+
+
+@app.get("/auth/logout")
+async def logout():
+    response = RedirectResponse(f"{PUBLIC_BASE_PATH}/", status_code=303)
+    response.delete_cookie(COOKIE_NAME, path=PUBLIC_BASE_PATH or "/")
+    return response
 
 
 @app.middleware("http")
