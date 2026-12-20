@@ -25,14 +25,12 @@ const icons = {
   users: Users,
   layers: Layers,
 };
-const liveIcons = {
-  creaone_oniros: Globe,
-  creaone_egeos: Users,
-  creanet: Network,
-  certidoes: BriefcaseBusiness,
-  retorno: CalendarDays,
-  services: ChartNoAxesCombined,
-  others: Layers,
+const liveIcons: Record<string, typeof Globe> = {
+  vision: Globe,
+  clube: BriefcaseBusiness,
+  estateia: Users,
+  n8n: Network,
+  outros: Layers,
 };
 export default function Applications({
   sample,
@@ -69,7 +67,7 @@ export default function Applications({
               applications[i] ??
               applications[6],
             label = app.name ?? config.name,
-            Icon = liveIcons[app.id as keyof typeof liveIcons] ?? icons[config.icon],
+            Icon = liveIcons[app.id] ?? icons[config.icon],
             intensity = intensities[i],
             rate = app.sqlExecutionsPerSecond.value;
           const color =
@@ -108,7 +106,7 @@ export default function Applications({
               <span className={s.appRate}>
                 {number(
                   app.sqlExecutionsPerSecond.value,
-                  sample.source === "db2" ? 2 : 0,
+                  sample.source !== "simulated" ? 2 : 0,
                 )}
               </span>
               <ChevronRight className={s.appArrow} aria-hidden="true" />
@@ -120,7 +118,7 @@ export default function Applications({
       <div className={s.appTotal}>
         <span>Total de execuções</span>
         <strong data-testid="total-sql">
-          {number(sample.metrics.sql.value, sample.source === "db2" ? 2 : 0)}{" "}
+          {number(sample.metrics.sql.value, sample.source !== "simulated" ? 2 : 0)}{" "}
           <small>SQL/s</small>
         </strong>
       </div>

@@ -108,9 +108,9 @@ export default function App({
   const source: DashboardDataSource = supplied ?? mock!,
     controls = suppliedControls ?? mock;
   const sample = useSyncExternalStore(source.subscribe, source.getSnapshot);
-  const live = sample.source === "db2";
+  const live = sample.source !== "simulated";
   const sourceOptions = source.getSources?.() ?? [];
-  const liveSource = source.getSource?.() ?? sample.metadata?.sourceId ?? "huawei";
+  const liveSource = source.getSource?.() ?? sample.metadata?.sourceId ?? "vision";
   const [paused, setPaused] = useState(runtime.frozen),
     [period, setPeriod] = useState(24),
     [scenario, setScenario] = useState<Scenario>("normal"),
@@ -295,11 +295,11 @@ export default function App({
           <DashboardClock />
           <div className={s.wordmark}>
             <strong>
-              CREA<span>SP</span>
+              BARDEN<span>CLOUD</span>
               <i> / </i>
-              <em>DB2</em>
+              <em>DASHDB</em>
             </strong>
-            <small>INTELIGÊNCIA EM OPERAÇÃO</small>
+            <small>OBSERVABILIDADE DOS BANCOS</small>
           </div>
         </div>
       </header>
@@ -429,10 +429,10 @@ export default function App({
           </Panel>
         </div>
         <div className={s.centerColumn}>
-          <section className={s.corePanel} aria-label="Atividade do banco DB2">
+          <section className={s.corePanel} aria-label="Atividade do banco PostgreSQL">
             <div className={s.connections}>
               <div className={s.liveLabel}>
-                <i /> {live ? `TELEMETRIA DB2 · ${(sample.metadata?.location ?? "").toUpperCase()}` : "TELEMETRIA SIMULADA"}
+                <i /> {live ? `TELEMETRIA POSTGRESQL · ${(sample.metadata?.sourceLabel ?? "").replace(" — PostgreSQL", "").toUpperCase()}` : "TELEMETRIA SIMULADA"}
               </div>
               <h2>Conexões abertas</h2>
               <div className={s.connectionMetric}>
@@ -631,7 +631,7 @@ export default function App({
             <div className={s.sessionMetrics}>
               <div>
                 <strong>{number(metrics.users.value)}</strong>
-                <span>{live ? "Identidades Db2" : "Usuários conectados"}</span>
+                <span>{live ? "Usuários do banco" : "Usuários conectados"}</span>
               </div>
               <div>
                 <strong data-testid="executing-sessions">
@@ -760,7 +760,7 @@ export default function App({
                 {missing
                   ? "Coletor indisponível"
                   : live
-                    ? "Coletor conectado ao Db2"
+                    ? "Coletor conectado ao PostgreSQL"
                     : "Coletor simulado operacional"}
               </span>
               <span className={s.collectorDot} />
@@ -782,7 +782,7 @@ export default function App({
       <footer className={s.footer}>
         <div className={s.demoBadge}>
           <span />
-          {live ? "PRODUÇÃO • DADOS DO DB2" : "DEMONSTRAÇÃO • DADOS SIMULADOS"}
+          {live ? "PRODUÇÃO • DADOS DO POSTGRESQL" : "DEMONSTRAÇÃO • DADOS SIMULADOS"}
         </div>
         <span className={s.lastSample}>
           {missing ? "Última coleta válida" : "Última amostra"}{" "}
@@ -896,7 +896,7 @@ export default function App({
           </p>
           <span>
             {live
-              ? "Contadores do Db2 a cada 2 s; servidor a cada 10 s. SQL inclui o monitor. OUTROS inclui atividade sem origem atribuída. IOPS mede a atividade física de leitura e gravação observada pelo Db2."
+              ? "Coleta PostgreSQL somente leitura a cada 2 s. SQL/s = transações concluídas/s (xact_commit + xact_rollback). CPU, memória, IOPS e tempo de resposta ficam indisponíveis quando o pg_stat_* não comprova a métrica."
               : "Todos os ambientes e cenários são simulados."}
           </span>
         </section>

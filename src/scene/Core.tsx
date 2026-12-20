@@ -143,7 +143,7 @@ export default function Core({
         <div className={s.reticleRing} />
         <div className={s.reticleTicks} />
         <span className={s.reticleLabel}>DATABASE ENGINE</span>
-        <span className={s.reticleLabel}>DB2 / LUW</span>
+        <span className={s.reticleLabel}>POSTGRESQL</span>
       </div>
       <div className={s.scene}>
         <SceneBoundary fallback={<FallbackCore />}>
@@ -164,7 +164,7 @@ export default function Core({
       <span className={s.coreTarget} data-core-target aria-hidden="true" />
       <span className={s.sessionTarget} data-session-target aria-hidden="true" />
       <div className={s.coreLabel}>
-        <strong>DB2</strong>
+        <strong>POSTGRESQL</strong>
         <span className={unknown ? s.warning : s.good}>
           <Icon aria-hidden="true" />
           {status}
@@ -181,8 +181,8 @@ export default function Core({
         <small>
           {unknown
             ? "Coleta indisponível · banco sem confirmação"
-            : sample.source === "db2"
-              ? "PRODUCAO   /   TELEMETRIA NATIVA DB2"
+            : sample.source !== "simulated"
+              ? "PRODUÇÃO   /   TELEMETRIA NATIVA POSTGRESQL"
               : "ESTÁVEL   /   REPLICADO   /   PROTEGIDO"}
         </small>
       </div>

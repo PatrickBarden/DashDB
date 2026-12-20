@@ -1,4 +1,4 @@
-"""Independent Db2 collectors with bounded latest-value SSE queues."""
+"""Barden DashDB — independent PostgreSQL collectors with bounded latest-value SSE queues."""
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -14,30 +14,55 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from collector import Collector, Db2Reader, History, empty_sample, read_config, unavailable
+from collector import Collector, Db2Reader, History, read_config
+from postgres_collector import PostgresCollector, PostgresReader, empty_sample, unavailable
 
 
 log = logging.getLogger("dashdb.monitor")
 SOURCE_SPECS = {
-    "huawei": dict(
-        sourceId="huawei",
-        sourceLabel="Produção — Huawei",
-        host="",
-        database="PRODUCAO",
-        platform="Linux",
-        location="Huawei",
-        credential="db2.json",
-        history="history.sqlite",
+    "vision": dict(
+        sourceId="vision",
+        sourceLabel="Vision — PostgreSQL",
+        host="Contabo",
+        database="postgres",
+        platform="PostgreSQL 17",
+        location="Contabo",
+        engine="postgres",
+        credential="pg-vision.json",
+        history="history-vision.sqlite",
     ),
-    "cirion": dict(
-        sourceId="cirion",
-        sourceLabel="Produção — AIX — Cirion",
-        host="",
-        database="PRODUCAO",
-        platform="AIX",
-        location="Cirion",
-        credential="db2-aix.json",
-        history="history-cirion.sqlite",
+    "clube": dict(
+        sourceId="clube",
+        sourceLabel="Clube de Tiro — PostgreSQL",
+        host="Contabo",
+        database="postgres",
+        platform="PostgreSQL 17",
+        location="Contabo",
+        engine="postgres",
+        credential="pg-clube.json",
+        history="history-clube.sqlite",
+    ),
+    "estateia": dict(
+        sourceId="estateia",
+        sourceLabel="EstateIA — PostgreSQL",
+        host="Contabo",
+        database="postgres",
+        platform="PostgreSQL 17",
+        location="Contabo",
+        engine="postgres",
+        credential="pg-estateia.json",
+        history="history-estateia.sqlite",
+    ),
+    "n8n": dict(
+        sourceId="n8n",
+        sourceLabel="n8n — PostgreSQL",
+        host="Contabo",
+        database="n8n",
+        platform="PostgreSQL 17",
+        location="Contabo",
+        engine="postgres",
+        credential="pg-n8n.json",
+        history="history-n8n.sqlite",
     ),
 }
 
@@ -48,7 +73,11 @@ def public_spec(source_id, config=None):
         for key, value in SOURCE_SPECS[source_id].items()
         if key not in {"credential", "history"}
     }
-    if config:
+    if config and SOURCE_SPECS[source_id].get("engine") == "postgres":
+        # Internal Docker hostnames stay in the private credential/config; the
+        # public descriptor only exposes the environment label.
+        result["host"] = SOURCE_SPECS[source_id].get("host", "Contabo")
+    elif config:
         result["host"] = config.get("host", result["host"])
         result["database"] = config.get("database", result["database"])
     return result
@@ -80,7 +109,7 @@ def notify(message):
         client.sendto(message.encode(), address)
 
 
-def snapshot(source_id="huawei"):
+def snapshot(source_id="vision"):
     sample = latest[source_id]
     return (
         unavailable(sample, source_info=public_spec(source_id))
@@ -96,7 +125,7 @@ async def loop(source_id, source_collector):
             latest[source_id] = await asyncio.to_thread(source_collector.collect)
             if source_collector.last_error:
                 log.warning(
-                    "Db2 collection unavailable; source=%s category=%s",
+                "Collection unavailable; source=%s category=%s",
                     source_id,
                     source_collector.last_error,
                 )
@@ -124,10 +153,12 @@ async def lifespan(app):
         try:
             config = read_config(spec["credential"])
         except FileNotFoundError:
-            log.warning("Db2 source disabled; source=%s credential=missing", source_id)
+            log.warning("Source disabled; source=%s credential=missing", source_id)
             continue
-        source_collector = Collector(
-            Db2Reader(config),
+        reader_class = PostgresReader if spec.get("engine") == "postgres" else Db2Reader
+        collector_class = PostgresCollector if spec.get("engine") == "postgres" else Collector
+        source_collector = collector_class(
+            reader_class(config),
             History(state / spec["history"]),
             public_spec(source_id, config),
         )
@@ -191,7 +222,7 @@ async def sources():
 
 
 @app.get("/api/health")
-async def health(source: str = "huawei"):
+async def health(source: str = "vision"):
     if source not in SOURCE_SPECS:
         return JSONResponse({"error": "unknown_source"}, status_code=404)
     sample = snapshot(source)
@@ -211,14 +242,14 @@ async def health(source: str = "huawei"):
 
 
 @app.get("/api/snapshot")
-async def get_snapshot(source: str = "huawei"):
+async def get_snapshot(source: str = "vision"):
     if source not in SOURCE_SPECS:
         return JSONResponse({"error": "unknown_source"}, status_code=404)
     return snapshot(source)
 
 
 @app.get("/api/events")
-async def events(request: Request, source: str = "huawei"):
+async def events(request: Request, source: str = "vision"):
     if source not in SOURCE_SPECS:
         return JSONResponse({"error": "unknown_source"}, status_code=404)
     source_subscribers = subscribers[source]

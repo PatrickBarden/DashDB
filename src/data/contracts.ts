@@ -16,7 +16,7 @@ export interface Metric {
   value: number | null;
   unit: Unit;
   collectedAt: number;
-  source: "simulated" | "db2";
+  source: "simulated" | "db2" | "postgres";
   quality: InformationQuality;
 }
 export interface AppActivity {
@@ -55,7 +55,7 @@ export interface DashboardSample {
   id: number;
   collectedAt: number;
   lastGoodAt: number;
-  source: "simulated" | "db2";
+  source: "simulated" | "db2" | "postgres";
   metadata?: {
     sampleIntervalMs: number;
     staleAfterMs: number;

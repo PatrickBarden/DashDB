@@ -6,24 +6,38 @@ import type {
   MonitorSource,
 } from "./contracts";
 
-const buildEnv = import.meta.env ?? {};
-
 export const liveSources: readonly MonitorSource[] = [
   {
-    id: "huawei",
-    label: "Produção — Huawei",
-    host: buildEnv.VITE_DB2_HUAWEI_HOST ?? "",
-    database: buildEnv.VITE_DB2_HUAWEI_DATABASE ?? "PRODUCAO",
-    platform: "Linux",
-    location: "Huawei",
+    id: "vision",
+    label: "Vision — PostgreSQL",
+    host: "Contabo",
+    database: "postgres",
+    platform: "PostgreSQL 17",
+    location: "Contabo",
   },
   {
-    id: "cirion",
-    label: "Produção — AIX — Cirion",
-    host: buildEnv.VITE_DB2_CIRION_HOST ?? "",
-    database: buildEnv.VITE_DB2_CIRION_DATABASE ?? "PRODUCAO",
-    platform: "AIX",
-    location: "Cirion",
+    id: "clube",
+    label: "Clube de Tiro — PostgreSQL",
+    host: "Contabo",
+    database: "postgres",
+    platform: "PostgreSQL 17",
+    location: "Contabo",
+  },
+  {
+    id: "estateia",
+    label: "EstateIA — PostgreSQL",
+    host: "Contabo",
+    database: "postgres",
+    platform: "PostgreSQL 17",
+    location: "Contabo",
+  },
+  {
+    id: "n8n",
+    label: "n8n — PostgreSQL",
+    host: "Contabo",
+    database: "n8n",
+    platform: "PostgreSQL 17",
+    location: "Contabo",
   },
 ];
 const sourceById = new Map(liveSources.map((source) => [source.id, source]));
@@ -40,14 +54,14 @@ const units = {
   cache: "%",
   sql: "SQL/s",
 } as const;
-export function emptyLiveSample(sourceId: LiveSourceId = "huawei"): DashboardSample {
+export function emptyLiveSample(sourceId: LiveSourceId = "vision"): DashboardSample {
   const at = Date.now();
   const descriptor = sourceById.get(sourceId)!;
   return {
     id: at,
     collectedAt: at,
     lastGoodAt: 0,
-    source: "db2",
+    source: "postgres",
     environment: "production",
     scenario: "unavailable",
     collector: "unavailable",
@@ -61,7 +75,7 @@ export function emptyLiveSample(sourceId: LiveSourceId = "huawei"): DashboardSam
           value: null,
           unit,
           collectedAt: at,
-          source: "db2",
+          source: "postgres",
           quality: "unavailable",
         },
       ]),
@@ -90,7 +104,7 @@ function validMetric(v: unknown): v is Metric {
   return (
     (m.value === null ||
       (typeof m.value === "number" && Number.isFinite(m.value))) &&
-    m.source === "db2" &&
+    m.source === "postgres" &&
     Number.isFinite(m.collectedAt) &&
     ["good", "unavailable", "not-applicable"].includes(m.quality)
   );
@@ -99,7 +113,7 @@ export function isLiveSample(v: unknown): v is DashboardSample {
   if (!v || typeof v !== "object") return false;
   const s = v as DashboardSample;
   return (
-    s.source === "db2" &&
+    s.source === "postgres" &&
     Number.isFinite(s.id) &&
     Number.isFinite(s.collectedAt) &&
     Number.isFinite(s.lastGoodAt) &&

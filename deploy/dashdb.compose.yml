@@ -1,0 +1,36 @@
+# Referência de implantação no Coolify (projeto dashdb).
+# O segredo real fica em /opt/barden/dashdb/credentials (root 600), fora do Git.
+services:
+  dashdb:
+    image: barden-dashdb:local
+    container_name: barden-dashdb
+    restart: unless-stopped
+    environment:
+      STATE_DIRECTORY: /var/lib/dashdb
+      CREDENTIALS_DIRECTORY: /etc/dashdb
+      STATIC_DIRECTORY: /opt/dashdb/dist
+      ALLOWED_NETWORKS: 127.0.0.0/8,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16,::1/128
+    volumes:
+      - /opt/barden/dashdb/state:/var/lib/dashdb
+      - /opt/barden/dashdb/credentials:/etc/dashdb:ro
+    networks:
+      - coolify
+      - vision_db
+      - clube_db
+      - estateia_db
+      - n8n_db
+networks:
+  coolify:
+    external: true
+  vision_db:
+    external: true
+    name: barden-supabase-vision_default
+  clube_db:
+    external: true
+    name: barden-supabase-clube_default
+  estateia_db:
+    external: true
+    name: barden-supabase-estateia_default
+  n8n_db:
+    external: true
+    name: barden-n8n-automacao_internal

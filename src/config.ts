@@ -44,7 +44,7 @@ export const scenarios = {
 export type Scenario = keyof typeof scenarios;
 export type Environment = "production" | "staging";
 export type Quality = "high" | "eco";
-export type LiveSourceId = "huawei" | "cirion";
+export type LiveSourceId = "vision" | "clube" | "estateia" | "n8n";
 
 const query = new URLSearchParams(
   typeof window === "undefined" ? "" : window.location.search,
@@ -57,8 +57,10 @@ export const runtime = {
   svg: query.get("webgl") === "0",
   profile: query.get("profile") === "1",
   tv: typeof navigator !== "undefined" && /DashDB-TV\//.test(navigator.userAgent),
-  liveSource: (query.get("db") === "huawei"
-    ? "huawei"
-    : "cirion") as LiveSourceId,
+  liveSource: (["vision", "clube", "estateia", "n8n"] as const).includes(
+    query.get("db") as LiveSourceId,
+  )
+    ? (query.get("db") as LiveSourceId)
+    : "vision",
   clock: () => (Number.isFinite(requestedTime) ? requestedTime : Date.now()),
 };

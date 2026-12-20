@@ -39,7 +39,7 @@ describe("real telemetry", () => {
   });
   it("shares a stream, nulls failed telemetry and closes after the last subscriber", () => {
     vi.stubGlobal("EventSource", FakeEvents);
-    const source = new LiveDataSource("/api", "huawei");
+    const source = new LiveDataSource("/api", "vision");
     const off1 = source.subscribe(vi.fn()),
       off2 = source.subscribe(vi.fn());
     expect(FakeEvents.instances).toHaveLength(1);
@@ -63,7 +63,7 @@ describe("real telemetry", () => {
   });
   it("refuses old green snapshots even if transport is active", () => {
     vi.stubGlobal("EventSource", FakeEvents);
-    const source = new LiveDataSource("/api", "huawei");
+    const source = new LiveDataSource("/api", "vision");
     const off = source.subscribe(vi.fn());
     FakeEvents.instances[0].send({
       ...emptyLiveSample(),
@@ -73,43 +73,43 @@ describe("real telemetry", () => {
     expect(source.getSnapshot().collector).toBe("unavailable");
     off();
   });
-  it("switches streams and rejects samples from the previous Db2", () => {
+  it("switches streams and rejects samples from the previous PostgreSQL source", () => {
     const replaceState = vi.fn();
     vi.stubGlobal("window", {
       location: { href: "http://localhost/?source=live" },
       history: { replaceState },
     });
     vi.stubGlobal("EventSource", FakeEvents);
-    const source = new LiveDataSource("/api", "huawei");
+    const source = new LiveDataSource("/api", "vision");
     const listener = vi.fn();
     const off = source.subscribe(listener);
-    const huawei = FakeEvents.instances[0];
-    expect(huawei.url).toBe("/api/events?source=huawei");
+    const vision = FakeEvents.instances[0];
+    expect(vision.url).toBe("/api/events?source=vision");
 
-    source.setSource("cirion");
-    expect(huawei.close).toHaveBeenCalledOnce();
-    expect(source.getSnapshot().metadata?.sourceId).toBe("cirion");
+    source.setSource("clube");
+    expect(vision.close).toHaveBeenCalledOnce();
+    expect(source.getSnapshot().metadata?.sourceId).toBe("clube");
     expect(source.getSnapshot().collector).toBe("unavailable");
-    expect(FakeEvents.instances[1].url).toBe("/api/events?source=cirion");
+    expect(FakeEvents.instances[1].url).toBe("/api/events?source=clube");
     expect(replaceState).toHaveBeenCalledOnce();
 
     FakeEvents.instances[1].send({
-      ...emptyLiveSample("huawei"),
+      ...emptyLiveSample("vision"),
       collector: "available",
       database: "online",
     });
     expect(source.getSnapshot().collector).toBe("unavailable");
 
     FakeEvents.instances[1].send({
-      ...emptyLiveSample("cirion"),
+      ...emptyLiveSample("clube"),
       collector: "available",
       database: "online",
       health: "healthy",
       lastGoodAt: Date.now(),
     });
     expect(source.getSnapshot().collector).toBe("available");
-    expect(source.getSnapshot().metadata?.sourceId).toBe("cirion");
-    expect(source.getSnapshot().metadata?.location).toBe("Cirion");
+    expect(source.getSnapshot().metadata?.sourceId).toBe("clube");
+    expect(source.getSnapshot().metadata?.location).toBe("Contabo");
     off();
   });
 });

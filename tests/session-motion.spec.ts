@@ -18,7 +18,7 @@ test("sessões longas animam com SQL/s zero; pausa, repouso e falha interrompem 
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await page.waitForFunction(() => !!(window as unknown as { testStream: EventTarget }).testStream);
-  const sample = emptyLiveSample("cirion");
+  const sample = emptyLiveSample("vision");
   sample.collector = "available";
   sample.database = "online";
   sample.health = "healthy";
