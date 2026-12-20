@@ -111,6 +111,10 @@ def unavailable_sample(previous, at=None, source_info=None):
     return sample
 
 
+# Name expected by service/app.py (same role as collector.unavailable).
+unavailable = unavailable_sample
+
+
 def safe_group_id(label):
     value = re.sub(r"[^a-z0-9_-]+", "_", str(label or "").strip().lower()).strip("_")
     return (value or "outros")[:48]
@@ -149,6 +153,7 @@ class PostgresReader:
                 application_name=MONITOR_APP_NAME,
                 options="-c statement_timeout=3000 -c lock_timeout=1000",
                 row_factory=dict_row,
+                autocommit=True,
             )
         with self.connection.cursor() as cursor:
             cursor.execute(SQL[name])
