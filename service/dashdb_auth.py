@@ -97,11 +97,11 @@ def render_login(error: str | None = None, base_path: str = "/dashdb") -> str:
   <main class="card">
     <div class="eyebrow">Barden Cloud · Observabilidade</div>
     <h1>DASHDB</h1>
-    <p>Monitoramento técnico dos bancos PostgreSQL/Supabase da Barden. Informe a senha de acesso do DashDB para entrar.</p>
+    <p>Monitoramento técnico dos bancos PostgreSQL/Supabase da Barden. Informe a senha do DashDB (24 caracteres, arquivo <code>access.txt</code>). <strong>Não é a senha de login do Coolify.</strong></p>
     {error_html}
     <form method="post" action="{base}/auth/login" autocomplete="off">
       <label for="password">Senha do DashDB</label>
-      <input id="password" name="password" type="password" required autofocus autocomplete="current-password" placeholder="••••••••••••">
+      <input id="password" name="password" type="password" required autofocus autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="••••••••••••">
       <button type="submit">ENTRAR</button>
     </form>
     <div class="foot"><span>Barden Cloud</span><a href="{base}/">DashDB</a></div>
