@@ -28,4 +28,4 @@ USER dashdb
 EXPOSE 8088
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/api/health?source=vision', timeout=4).read()" || exit 1
-CMD ["uvicorn", "app:app", "--app-dir", "/opt/dashdb/service", "--host", "0.0.0.0", "--port", "8088"]
+CMD ["uvicorn", "app:app", "--app-dir", "/opt/dashdb/service", "--host", "0.0.0.0", "--port", "8088", "--no-access-log"]

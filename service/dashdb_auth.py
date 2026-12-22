@@ -8,10 +8,12 @@ import html
 import json
 import os
 from pathlib import Path
+import secrets
 import time
 
 COOKIE_NAME = "dashdb_session"
 SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
+SSO_TTL_SECONDS = 120
 LOGIN_PATH = "/login"
 LOGIN_POST_PATH = "/auth/login"
 LOGOUT_PATH = "/auth/logout"
@@ -49,6 +51,75 @@ def check_password(expected: str, provided: str) -> bool:
     )
 
 
+class LoginRateLimiter:
+    """Small in-memory limiter for the single-user direct login fallback.
+
+    Keyed by client IP (the caller supplies the key). Five failures inside
+    five minutes lock that key for fifteen minutes. State is intentionally
+    process-local: one DashDB worker serves the app.
+    """
+
+    def __init__(
+        self,
+        max_failures: int = 5,
+        window_seconds: int = 300,
+        lock_seconds: int = 900,
+        max_keys: int = 2048,
+    ):
+        self.max_failures = max_failures
+        self.window_seconds = window_seconds
+        self.lock_seconds = lock_seconds
+        self.max_keys = max_keys
+        self._failures: dict[str, list[float]] = {}
+        self._locked_until: dict[str, float] = {}
+
+    def _prune(self, now: float) -> None:
+        if len(self._failures) + len(self._locked_until) <= self.max_keys:
+            return
+        self._failures = {
+            key: [t for t in times if now - t < self.window_seconds]
+            for key, times in self._failures.items()
+            if any(now - t < self.window_seconds for t in times)
+        }
+        self._locked_until = {
+            key: until for key, until in self._locked_until.items() if until > now
+        }
+        # Bound memory even under a flood of unique/spoofed client keys.
+        while len(self._failures) + len(self._locked_until) > self.max_keys:
+            oldest = next(iter(self._failures), None)
+            if oldest is None:
+                break
+            self._failures.pop(oldest, None)
+            self._locked_until.pop(oldest, None)
+
+    def retry_after(self, key: str, now: float | None = None) -> int:
+        now = time.time() if now is None else now
+        self._prune(now)
+        until = self._locked_until.get(key)
+        if until is not None:
+            if until > now:
+                return max(1, int(until - now + 0.999))
+            self._locked_until.pop(key, None)
+        recent = [t for t in self._failures.get(key, []) if now - t < self.window_seconds]
+        self._failures[key] = recent
+        if len(recent) >= self.max_failures:
+            self._locked_until[key] = now + self.lock_seconds
+            return self.lock_seconds
+        return 0
+
+    def fail(self, key: str, now: float | None = None) -> None:
+        now = time.time() if now is None else now
+        recent = [t for t in self._failures.get(key, []) if now - t < self.window_seconds]
+        recent.append(now)
+        self._failures[key] = recent
+        if len(recent) >= self.max_failures:
+            self._locked_until[key] = now + self.lock_seconds
+
+    def reset(self, key: str) -> None:
+        self._failures.pop(key, None)
+        self._locked_until.pop(key, None)
+
+
 def issue_token(secret: str, now: float | None = None, ttl: int = SESSION_TTL_SECONDS) -> str:
     expires = int((time.time() if now is None else now) + ttl)
     payload = str(expires)
@@ -66,6 +137,53 @@ def verify_token(secret: str, token: str, now: float | None = None) -> bool:
         return False
     expected = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(signature, expected)
+
+
+def issue_sso_token(secret: str, now: float | None = None, ttl: int = SSO_TTL_SECONDS) -> str:
+    """Create a short-lived, replay-tracked hand-off token: expiry.nonce.signature."""
+    expires = str(int((time.time() if now is None else now) + ttl))
+    nonce = secrets.token_hex(16)
+    payload = f"{expires}.{nonce}"
+    signature = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    return f"{payload}.{signature}"
+
+
+def verify_sso_token(
+    secret: str, token: str, now: float | None = None
+) -> tuple[bool, str | None, int | None]:
+    try:
+        expires_s, nonce, signature = token.split(".", 2)
+        expires = int(expires_s)
+    except (AttributeError, ValueError):
+        return False, None, None
+    if not secret or len(nonce) < 16 or expires < (time.time() if now is None else now):
+        return False, None, None
+    expected = hmac.new(
+        secret.encode(), f"{expires_s}.{nonce}".encode(), hashlib.sha256
+    ).hexdigest()
+    if not hmac.compare_digest(signature, expected):
+        return False, None, None
+    return True, nonce, expires
+
+
+class SsoReplayCache:
+    """Consume each SSO nonce once so tokens copied from logs/history cannot be replayed."""
+
+    def __init__(self, max_entries: int = 4096):
+        self.max_entries = max_entries
+        self._seen: dict[str, int] = {}
+
+    def consume(self, nonce: str, expires: int, now: float | None = None) -> bool:
+        now_i = int(time.time() if now is None else now)
+        self._seen = {key: exp for key, exp in self._seen.items() if exp >= now_i}
+        if nonce in self._seen:
+            return False
+        if len(self._seen) >= self.max_entries:
+            # Evict the entry that expires earliest; tokens live only ~120 s.
+            oldest = min(self._seen, key=self._seen.get)
+            self._seen.pop(oldest, None)
+        self._seen[nonce] = max(expires, now_i + 1)
+        return True
 
 
 def render_login(error: str | None = None, base_path: str = "/dashdb") -> str:

@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import tempfile
 import time
 
 SENTINEL_DB = os.environ.get("SENTINEL_METRICS_DB", "/data/coolify/sentinel/metrics.sqlite")
@@ -113,10 +114,28 @@ def collect() -> dict:
 
 def write(payload: dict) -> None:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    tmp = OUTPUT.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, OUTPUT)
+    # The state directory is mounted read-write in the DashDB container (uid 10001).
+    # Never write through a predictable path: a compromised container could leave a
+    # symlink at host-metrics.json.tmp and make this root daemon overwrite/chmod any
+    # root-owned file. mkstemp creates a fresh regular file with O_CREAT|O_EXCL;
+    # os.replace then swaps the directory entry (never following a symlink).
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".host-metrics-", suffix=".json.tmp", dir=str(OUTPUT.parent)
+    )
+    try:
+        # fchmod on the open descriptor, before close: a path-based chmod after
+        # close would be a TOCTOU (the container could swap the temp name for a
+        # symlink and make root chmod an arbitrary target).
+        os.fchmod(fd, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, separators=(",", ":"))
+        os.replace(tmp_name, OUTPUT)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def main() -> None:

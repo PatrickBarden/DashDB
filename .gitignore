@@ -17,6 +17,12 @@ credentials*.txt
 *.credential
 *.pem
 *.p12
+auth.json
+access.txt
+service/pg-*.json
+service/auth.json
+service/access.txt
+*.key
 
 # Android TV build output and machine-specific configuration.
 android-tv/.gradle/

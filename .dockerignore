@@ -11,5 +11,11 @@ docs
 *.md
 service/db2.json
 service/pg-*.json
+service/auth.json
+service/access.txt
+service/*.pem
+*.pem
+*.key
+.env*
 service/.state
 .venv
